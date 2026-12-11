@@ -85,7 +85,11 @@ namespace GuvenlikDuvarim.UI
 
         private async void OnGuardSystemStateChanged()
         {
-            await LoadStartupItemsAsync(showScanningText: false);
+            try
+            {
+                await LoadStartupItemsAsync(showScanningText: false);
+            }
+            catch { }
         }
 
         private async void LiveSyncTimer_Tick(object? sender, EventArgs e)

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -376,87 +377,84 @@ namespace GuvenlikDuvarim.Core.Startup
             catch { }
         }
 
+        private sealed class UwpStartupTaskDef
+        {
+            public string TaskId { get; set; } = string.Empty;
+            public string TaskDisplayName { get; set; } = string.Empty;
+            public bool DefaultEnabled { get; set; }
+            public string FullExePath { get; set; } = string.Empty;
+            public string CleanExePath { get; set; } = string.Empty;
+        }
+
+        private sealed class UwpPackageCacheEntry
+        {
+            public string PackageFamily { get; set; } = string.Empty;
+            public string PackageDisplayName { get; set; } = string.Empty;
+            public List<UwpStartupTaskDef> Tasks { get; set; } = new();
+        }
+
+        private static readonly ConcurrentDictionary<string, UwpPackageCacheEntry> UwpManifestCache = new(StringComparer.OrdinalIgnoreCase);
+
         private static void ScanUwpStartupApps(List<StartupItemModel> list)
         {
             var handledFamilies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // Aşama 1: AppxManifest.xml üzerinden resmi windows.startupTask uzantılarını tara
+            // Aşama 1: AppxManifest.xml üzerinden resmi windows.startupTask uzantılarını tara (RAM önbellekli)
             try
             {
                 using var repoKey = Registry.CurrentUser.OpenSubKey(UwpRepoPackagesPath, false);
                 if (repoKey != null)
                 {
-                    foreach (string pkgFullName in repoKey.GetSubKeyNames())
+                    string[] pkgSubKeyNames = repoKey.GetSubKeyNames();
+
+                    // Paket kaldırıldıysa önbelleği periyodik olarak temizle
+                    if (UwpManifestCache.Count > pkgSubKeyNames.Length + 40)
+                    {
+                        var activeSet = new HashSet<string>(pkgSubKeyNames, StringComparer.OrdinalIgnoreCase);
+                        foreach (string k in UwpManifestCache.Keys)
+                        {
+                            if (!activeSet.Contains(k))
+                            {
+                                UwpManifestCache.TryRemove(k, out _);
+                            }
+                        }
+                    }
+
+                    foreach (string pkgFullName in pkgSubKeyNames)
                     {
                         try
                         {
-                            using var pkgKey = repoKey.OpenSubKey(pkgFullName, false);
-                            string? rootFolder = pkgKey?.GetValue("PackageRootFolder")?.ToString();
-                            if (string.IsNullOrWhiteSpace(rootFolder)) continue;
-
-                            string manifestPath = Path.Combine(rootFolder, "AppxManifest.xml");
-                            if (!File.Exists(manifestPath)) continue;
-
-                            string xmlText = File.ReadAllText(manifestPath, Encoding.UTF8);
-                            if (!xmlText.Contains("windows.startupTask", StringComparison.OrdinalIgnoreCase) &&
-                                !xmlText.Contains("StartupTask", StringComparison.OrdinalIgnoreCase))
+                            if (!UwpManifestCache.TryGetValue(pkgFullName, out var entry))
                             {
-                                continue;
+                                entry = ParseUwpPackageManifest(repoKey, pkgFullName);
+                                UwpManifestCache[pkgFullName] = entry;
                             }
 
-                            string pkgFamily = ConvertPackageFullNameToFamilyName(pkgFullName);
-                            if (string.IsNullOrWhiteSpace(pkgFamily)) continue;
+                            if (entry.Tasks.Count == 0) continue;
 
-                            var doc = XDocument.Parse(xmlText);
-                            string pkgDisplayName = doc.Root?
-                                .Elements().FirstOrDefault(e => e.Name.LocalName == "Properties")?
-                                .Elements().FirstOrDefault(e => e.Name.LocalName == "DisplayName")?.Value ?? string.Empty;
+                            handledFamilies.Add(entry.PackageFamily);
 
-                            var applications = doc.Descendants().Where(e => e.Name.LocalName == "Application");
-                            bool foundAnyInPkg = false;
-
-                            foreach (var appElem in applications)
+                            foreach (var task in entry.Tasks)
                             {
-                                string appExeRel = appElem.Attribute("Executable")?.Value ?? string.Empty;
-                                string fullExePath = !string.IsNullOrWhiteSpace(appExeRel)
-                                    ? Path.Combine(rootFolder, appExeRel.Replace('/', '\\'))
-                                    : string.Empty;
+                                bool isEnabled = ReadUwpStartupTaskState(entry.PackageFamily, task.TaskId, task.DefaultEnabled);
+                                string friendlyName = ResolveUwpDisplayName(entry.PackageFamily, task.TaskDisplayName, entry.PackageDisplayName);
 
-                                var startupTasks = appElem.Descendants().Where(e => e.Name.LocalName == "StartupTask");
-                                foreach (var st in startupTasks)
+                                string uniqueKey = $"UWP|{entry.PackageFamily.ToLowerInvariant()}|{task.TaskId.ToLowerInvariant()}";
+                                if (list.Any(x => x.UniqueKey == uniqueKey)) continue;
+
+                                list.Add(new StartupItemModel
                                 {
-                                    string taskId = st.Attribute("TaskId")?.Value ?? string.Empty;
-                                    if (string.IsNullOrWhiteSpace(taskId)) continue;
-
-                                    string taskDisp = st.Attribute("DisplayName")?.Value ?? string.Empty;
-                                    bool defaultEnabled = !string.Equals(st.Attribute("Enabled")?.Value, "false", StringComparison.OrdinalIgnoreCase);
-
-                                    bool isEnabled = ReadUwpStartupTaskState(pkgFamily, taskId, defaultEnabled);
-                                    string friendlyName = ResolveUwpDisplayName(pkgFamily, taskDisp, pkgDisplayName);
-
-                                    string uniqueKey = $"UWP|{pkgFamily.ToLowerInvariant()}|{taskId.ToLowerInvariant()}";
-                                    if (list.Any(x => x.UniqueKey == uniqueKey)) continue;
-
-                                    list.Add(new StartupItemModel
-                                    {
-                                        UniqueKey = uniqueKey,
-                                        Name = friendlyName,
-                                        Command = !string.IsNullOrWhiteSpace(fullExePath) ? fullExePath : $"{pkgFamily} [{taskId}]",
-                                        CleanExePath = File.Exists(fullExePath) ? fullExePath : string.Empty,
-                                        CategoryGroup = GroupUwp,
-                                        LocationDetail = $"UWP ({pkgFamily})",
-                                        SourceKind = StartupSourceKind.UwpApp,
-                                        UwpPackageFamily = pkgFamily,
-                                        UwpTaskSubKey = taskId,
-                                        IsEnabled = isEnabled
-                                    });
-                                    foundAnyInPkg = true;
-                                }
-                            }
-
-                            if (foundAnyInPkg)
-                            {
-                                handledFamilies.Add(pkgFamily);
+                                    UniqueKey = uniqueKey,
+                                    Name = friendlyName,
+                                    Command = !string.IsNullOrWhiteSpace(task.FullExePath) ? task.FullExePath : $"{entry.PackageFamily} [{task.TaskId}]",
+                                    CleanExePath = task.CleanExePath,
+                                    CategoryGroup = GroupUwp,
+                                    LocationDetail = $"UWP ({entry.PackageFamily})",
+                                    SourceKind = StartupSourceKind.UwpApp,
+                                    UwpPackageFamily = entry.PackageFamily,
+                                    UwpTaskSubKey = task.TaskId,
+                                    IsEnabled = isEnabled
+                                });
                             }
                         }
                         catch { }
@@ -514,6 +512,70 @@ namespace GuvenlikDuvarim.Core.Startup
                 }
             }
             catch { }
+        }
+
+        private static UwpPackageCacheEntry ParseUwpPackageManifest(RegistryKey repoKey, string pkgFullName)
+        {
+            var entry = new UwpPackageCacheEntry();
+            try
+            {
+                using var pkgKey = repoKey.OpenSubKey(pkgFullName, false);
+                string? rootFolder = pkgKey?.GetValue("PackageRootFolder")?.ToString();
+                if (string.IsNullOrWhiteSpace(rootFolder)) return entry;
+
+                string manifestPath = Path.Combine(rootFolder, "AppxManifest.xml");
+                if (!File.Exists(manifestPath)) return entry;
+
+                string xmlText = File.ReadAllText(manifestPath, Encoding.UTF8);
+                if (!xmlText.Contains("windows.startupTask", StringComparison.OrdinalIgnoreCase) &&
+                    !xmlText.Contains("StartupTask", StringComparison.OrdinalIgnoreCase))
+                {
+                    return entry;
+                }
+
+                string pkgFamily = ConvertPackageFullNameToFamilyName(pkgFullName);
+                if (string.IsNullOrWhiteSpace(pkgFamily)) return entry;
+
+                entry.PackageFamily = pkgFamily;
+
+                var doc = XDocument.Parse(xmlText);
+                entry.PackageDisplayName = doc.Root?
+                    .Elements().FirstOrDefault(e => e.Name.LocalName == "Properties")?
+                    .Elements().FirstOrDefault(e => e.Name.LocalName == "DisplayName")?.Value ?? string.Empty;
+
+                var applications = doc.Descendants().Where(e => e.Name.LocalName == "Application");
+
+                foreach (var appElem in applications)
+                {
+                    string appExeRel = appElem.Attribute("Executable")?.Value ?? string.Empty;
+                    string fullExePath = !string.IsNullOrWhiteSpace(appExeRel)
+                        ? Path.Combine(rootFolder, appExeRel.Replace('/', '\\'))
+                        : string.Empty;
+                    string cleanExe = File.Exists(fullExePath) ? fullExePath : string.Empty;
+
+                    var startupTasks = appElem.Descendants().Where(e => e.Name.LocalName == "StartupTask");
+                    foreach (var st in startupTasks)
+                    {
+                        string taskId = st.Attribute("TaskId")?.Value ?? string.Empty;
+                        if (string.IsNullOrWhiteSpace(taskId)) continue;
+
+                        string taskDisp = st.Attribute("DisplayName")?.Value ?? string.Empty;
+                        bool defaultEnabled = !string.Equals(st.Attribute("Enabled")?.Value, "false", StringComparison.OrdinalIgnoreCase);
+
+                        entry.Tasks.Add(new UwpStartupTaskDef
+                        {
+                            TaskId = taskId,
+                            TaskDisplayName = taskDisp,
+                            DefaultEnabled = defaultEnabled,
+                            FullExePath = fullExePath,
+                            CleanExePath = cleanExe
+                        });
+                    }
+                }
+            }
+            catch { }
+
+            return entry;
         }
 
         private static bool ReadUwpStartupTaskState(string pkgFamily, string taskId, bool defaultEnabled)

@@ -51,12 +51,36 @@ namespace GuvenlikDuvarim
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+            AppDomain.CurrentDomain.UnhandledException += (s, args) =>
+            {
+                try
+                {
+                    var ex = args.ExceptionObject as Exception;
+                    GuvenlikDuvarim.Core.Utils.LogManager.Log($"[FATAL] AppDomain UnhandledException: {ex?.Message}\n{ex?.StackTrace}");
+                }
+                catch { }
+            };
+
+            System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (s, args) =>
+            {
+                try
+                {
+                    GuvenlikDuvarim.Core.Utils.LogManager.Log($"[ERROR] UnobservedTaskException: {args.Exception?.Message}\n{args.Exception?.StackTrace}");
+                    args.SetObserved();
+                }
+                catch { }
+            };
+
             DispatcherUnhandledException += (s, args) =>
             {
                 try
                 {
+                    string msg = args.Exception?.Message ?? "Bilinmeyen bir hata oluştu.";
+                    GuvenlikDuvarim.Core.Utils.LogManager.Log($"[ERROR] DispatcherUnhandledException: {msg}\n{args.Exception?.StackTrace}");
                     MessageBox.Show(
-                        $"Beklenmeyen bir hata oluştu:\n\n{args.Exception.Message}",
+                        $"Beklenmeyen bir hata oluştu:\n\n{msg}",
                         "HaYTooL Firewall Hatası",
                         MessageBoxButton.OK,
                         MessageBoxImage.Error);
@@ -152,6 +176,27 @@ namespace GuvenlikDuvarim
             }
 
             base.OnStartup(e);
+
+            // 4. ANA PENCEREYİ BAŞLAT
+            string startSetting = GuvenlikDuvarim.Core.Storage.IniStorage.ReadValue("Settings", "StartMinimizedToTray", "False");
+            bool startMinimized = string.Equals(startSetting, "True", StringComparison.OrdinalIgnoreCase)
+                                  || System.Linq.Enumerable.Contains(e.Args, "--tray");
+
+            var mainWindow = new GuvenlikDuvarim.UI.MainWindow();
+            MainWindow = mainWindow;
+
+            if (startMinimized)
+            {
+                // Ekranda 1 piksel dahi kırpışma/parlama olmadan tamamen gizli ve sessiz başlat
+                mainWindow.WindowState = WindowState.Minimized;
+                mainWindow.Visibility = Visibility.Hidden;
+                var helper = new System.Windows.Interop.WindowInteropHelper(mainWindow);
+                helper.EnsureHandle();
+            }
+            else
+            {
+                mainWindow.Show();
+            }
         }
 
         private static void StartStandaloneGuardIfEnabled()

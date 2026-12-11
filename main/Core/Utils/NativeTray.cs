@@ -58,5 +58,33 @@ namespace GuvenlikDuvarim.Core.Utils
 
         public const uint IMAGE_ICON = 1;
         public const uint LR_LOADFROMFILE = 0x00000010;
+
+        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+        public static extern uint RegisterWindowMessage(string lpString);
+
+        [DllImport("user32.dll")]
+        public static extern bool ChangeWindowMessageFilter(uint message, uint dwFlag);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool ChangeWindowMessageFilterEx(IntPtr hWnd, uint msg, uint action, IntPtr pChangeFilterStruct);
+
+        public const uint MSGFLT_ALLOW = 1;
+
+        /// <summary>
+        /// Yönetici (High Integrity) izinlerinde çalışan sürecin Explorer (Medium Integrity)
+        /// mesajlarını (TaskbarCreated vb.) alabilmesi için UIPI filtresini açar.
+        /// </summary>
+        public static void AllowMessageThroughUipi(IntPtr hWnd, uint message)
+        {
+            try
+            {
+                ChangeWindowMessageFilter(message, MSGFLT_ALLOW);
+                if (hWnd != IntPtr.Zero)
+                {
+                    ChangeWindowMessageFilterEx(hWnd, message, MSGFLT_ALLOW, IntPtr.Zero);
+                }
+            }
+            catch { }
+        }
     }
 }

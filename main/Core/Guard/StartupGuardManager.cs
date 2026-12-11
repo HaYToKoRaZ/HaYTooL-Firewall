@@ -88,7 +88,7 @@ namespace GuvenlikDuvarim.Core.Guard
                 {
                     EnsureInitialized();
                 }
-                _guardTimer = new System.Threading.Timer(OnTimerTick, null, 2000, 2500);
+                _guardTimer = new System.Threading.Timer(OnTimerTick, null, 3000, 6000);
             });
 
             LogManager.Log("🛡️ Başlangıç & Servis Koruma Kalkanı (Canlı İzleme) başlatıldı.");
@@ -208,31 +208,45 @@ namespace GuvenlikDuvarim.Core.Guard
         public static string GetServiceKey(string serviceName) =>
             $"SVC|{serviceName.ToLowerInvariant()}";
 
-        private static async void OnTimerTick(object? state)
+        private static void OnTimerTick(object? state)
         {
             if (_isChecking) return;
 
-            // Aynı anda birden fazla HaYTooL süreci (örn. Tepsi + bağımsız Startup.cmd) açıksa
-            // yalnızca kilit sahibi süreç uyarı penceresi açar; kilit sahibi kapanırsa diğeri otomatik devralır.
-            if (!TryAcquireGuardOwnership())
-            {
-                return;
-            }
-
-            _isChecking = true;
-
+            // Koruma kapatılmışsa arka plan taramasını asla çalıştırma (sıfır CPU/Disk)
             try
             {
-                await CheckSystemChangesAsync();
+                string guardVal = Storage.IniStorage.ReadValue("Settings", "EnableStartupGuard", "True");
+                IsEnabled = !string.Equals(guardVal, "False", StringComparison.OrdinalIgnoreCase);
             }
-            catch (Exception ex)
+            catch { }
+
+            if (!IsEnabled) return;
+
+            // Arka planda güvenli Task olarak yürüt; asla Timer thread havuzunda yakalanmamış istisna oluşturup süreci düşürme
+            _ = Task.Run(async () =>
             {
-                LogManager.Log($"StartupGuard kontrol hatası: {ex.Message}");
-            }
-            finally
-            {
-                _isChecking = false;
-            }
+                if (_isChecking) return;
+
+                if (!TryAcquireGuardOwnership())
+                {
+                    return;
+                }
+
+                _isChecking = true;
+
+                try
+                {
+                    await CheckSystemChangesAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    LogManager.Log($"StartupGuard kontrol hatası: {ex.Message}");
+                }
+                finally
+                {
+                    _isChecking = false;
+                }
+            });
         }
 
         private static void EnsureInitialized()
@@ -373,6 +387,8 @@ namespace GuvenlikDuvarim.Core.Guard
 
         public static async Task CheckSystemChangesAsync()
         {
+            if (!IsEnabled) return;
+
             EnsureInitialized();
 
             int tick = Interlocked.Increment(ref _tickCounter);

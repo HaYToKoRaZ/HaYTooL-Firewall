@@ -34,7 +34,11 @@ namespace GuvenlikDuvarim.UI
 
         private async void OnGuardSystemStateChanged()
         {
-            await LoadServicesAsync();
+            try
+            {
+                await LoadServicesAsync();
+            }
+            catch { }
         }
 
         private async Task LoadServicesAsync()

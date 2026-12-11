@@ -15,6 +15,7 @@ namespace GuvenlikDuvarim.Core.Utils
     {
         private const string LogFileName = "app.log";
         private static readonly object Sync = new object();
+        private static int _writeCounter = 0;
 
         /// <summary>
         /// Log klasörünün tam yolu (EXE'nin yanındaki 'logs' klasörü).
@@ -56,33 +57,37 @@ namespace GuvenlikDuvarim.Core.Utils
                 try
                 {
                     Directory.CreateDirectory(LogFolder);
-                    string line = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}";
+                    string line = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}";
+                    File.AppendAllText(LogFilePath, line, Encoding.UTF8);
 
-                    List<string> lines;
-                    if (File.Exists(LogFilePath))
+                    _writeCounter++;
+                    if (_writeCounter >= 50)
                     {
-                        lines = new List<string>(File.ReadAllLines(LogFilePath));
+                        _writeCounter = 0;
+                        TrimLogFileUnsafe();
                     }
-                    else
-                    {
-                        lines = new List<string>();
-                    }
-
-                    lines.Add(line);
-
-                    int max = MaxLogLines;
-                    if (lines.Count > max)
-                    {
-                        lines.RemoveRange(0, lines.Count - max);
-                    }
-
-                    File.WriteAllLines(LogFilePath, lines, Encoding.UTF8);
                 }
                 catch
                 {
                     // Loglama asla ana akışı bozmamalıdır (sessiz kalır).
                 }
             }
+        }
+
+        private static void TrimLogFileUnsafe()
+        {
+            try
+            {
+                if (!File.Exists(LogFilePath)) return;
+                var lines = File.ReadAllLines(LogFilePath);
+                int max = MaxLogLines;
+                if (lines.Length > max)
+                {
+                    var trimmed = System.Linq.Enumerable.Skip(lines, lines.Length - max);
+                    File.WriteAllLines(LogFilePath, trimmed, Encoding.UTF8);
+                }
+            }
+            catch { }
         }
 
         /// <summary>

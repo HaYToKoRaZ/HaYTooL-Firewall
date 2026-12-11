@@ -32,6 +32,8 @@ namespace GuvenlikDuvarim.UI
         private IntPtr _trayIconHandle = IntPtr.Zero;
         private bool _trayCreated = false;
         private bool _isExplicitExit = false;
+        private uint _wmTaskbarCreated = 0;
+        private System.Windows.Threading.DispatcherTimer? _trayHealthCheckTimer = null;
 
         private bool _hasUpdateAvailable = false;
         private string _onlineLatestVersion = string.Empty;
@@ -75,26 +77,23 @@ namespace GuvenlikDuvarim.UI
             LoadDataFromIni();
             MigrateAndLoadRules();
             GuvenlikDuvarim.Core.Utils.LogManager.Log("Uygulama başlatıldı.");
-            Loaded += (s, e) =>
-            {
-                InitializeSystemTray();
-                RegisterIpcMessageHandler();
-                PerformStartupAutoBackups();
-                CheckForUpdatesAsync();
+            // Pencerenin HWND handle'ini hemen olustur (Tepsi ve IPC hemen baglansin)
+            var helper = new System.Windows.Interop.WindowInteropHelper(this);
+            helper.EnsureHandle();
 
-                GuvenlikDuvarim.Core.Guard.StartupGuardManager.IsEnabled = _settings.EnableStartupGuard;
-                GuvenlikDuvarim.Core.Guard.StartupGuardManager.Start();
+            InitializeSystemTray();
+            RegisterIpcMessageHandler();
+            _ = PerformStartupAutoBackupsAsync();
+            _ = CheckForUpdatesAsync();
 
-                if (_settings.StartMinimizedToTray || Environment.GetCommandLineArgs().Contains("--tray"))
-                {
-                    Hide();
-                }
-            };
+            GuvenlikDuvarim.Core.Guard.StartupGuardManager.IsEnabled = _settings.EnableStartupGuard;
+            GuvenlikDuvarim.Core.Guard.StartupGuardManager.Start();
             Closing += MainWindow_Closing;
         }
 
         /// <summary>
-        /// CLI veya harici süreçlerden gelen canlı GUI yenileme mesajını (WM_HAYTOOL_REFRESH) dinler.
+        /// CLI veya harici süreçlerden gelen canlı GUI yenileme mesajını (WM_HAYTOOL_REFRESH) ve
+        /// sistem tepsi / Windows Explorer olaylarını dinler.
         /// </summary>
         private void RegisterIpcMessageHandler()
         {
@@ -103,6 +102,18 @@ namespace GuvenlikDuvarim.UI
                 var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
                 var source = System.Windows.Interop.HwndSource.FromHwnd(hwnd);
                 source?.AddHook(WndProc);
+
+                // TaskbarCreated mesajını kaydet ve UIPI engeline takılmaması için izne bağla
+                if (_wmTaskbarCreated == 0)
+                {
+                    _wmTaskbarCreated = NativeTray.RegisterWindowMessage("TaskbarCreated");
+                }
+                if (_wmTaskbarCreated != 0)
+                {
+                    NativeTray.AllowMessageThroughUipi(hwnd, _wmTaskbarCreated);
+                }
+                NativeTray.AllowMessageThroughUipi(hwnd, NativeTray.WM_TRAYICON);
+                NativeTray.AllowMessageThroughUipi(hwnd, GuvenlikDuvarim.Core.CLI.CliManager.WM_HAYTOOL_REFRESH);
             }
             catch (Exception ex)
             {
@@ -112,7 +123,13 @@ namespace GuvenlikDuvarim.UI
 
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if ((uint)msg == GuvenlikDuvarim.Core.CLI.CliManager.WM_HAYTOOL_REFRESH)
+            if (_wmTaskbarCreated != 0 && (uint)msg == _wmTaskbarCreated)
+            {
+                GuvenlikDuvarim.Core.Utils.LogManager.Log("Explorer.exe (Görev Çubuğu) yeniden başlatıldı; sistem tepsisi simgesi otomatik olarak geri yükleniyor...");
+                Dispatcher.InvokeAsync(() => InitializeSystemTray(forceRecreate: true));
+                handled = true;
+            }
+            else if ((uint)msg == GuvenlikDuvarim.Core.CLI.CliManager.WM_HAYTOOL_REFRESH)
             {
                 Dispatcher.Invoke(() =>
                 {
@@ -168,7 +185,7 @@ namespace GuvenlikDuvarim.UI
             catch { }
         }
 
-        private async void PerformStartupAutoBackups()
+        private async Task PerformStartupAutoBackupsAsync()
         {
             if (_settings.AutoBackupOnStartup)
             {
@@ -682,6 +699,17 @@ namespace GuvenlikDuvarim.UI
                     ChangeWindowMessageFilterEx(hwnd, WM_COPYGLOBALDATA, MSGFLT_ALLOW, IntPtr.Zero);
                     DragAcceptFiles(hwnd, true);
 
+                    if (_wmTaskbarCreated == 0)
+                    {
+                        _wmTaskbarCreated = NativeTray.RegisterWindowMessage("TaskbarCreated");
+                    }
+                    if (_wmTaskbarCreated != 0)
+                    {
+                        NativeTray.AllowMessageThroughUipi(hwnd, _wmTaskbarCreated);
+                    }
+                    NativeTray.AllowMessageThroughUipi(hwnd, NativeTray.WM_TRAYICON);
+                    NativeTray.AllowMessageThroughUipi(hwnd, GuvenlikDuvarim.Core.CLI.CliManager.WM_HAYTOOL_REFRESH);
+
                     var hwndSource = System.Windows.Interop.HwndSource.FromHwnd(hwnd);
                     hwndSource?.AddHook(WndProcHook);
                 }
@@ -884,11 +912,11 @@ namespace GuvenlikDuvarim.UI
             lstCategories.SelectedItem = category;
         }
 
-        private void BtnDeleteCategory_Click(object sender, RoutedEventArgs e)
+        private async void BtnDeleteCategory_Click(object sender, RoutedEventArgs e)
         {
             if (lstCategories.SelectedItem is CategoryModel category)
             {
-                DeleteCategory(category);
+                await DeleteCategoryAsync(category);
             }
             else
             {
@@ -896,7 +924,7 @@ namespace GuvenlikDuvarim.UI
             }
         }
 
-        private async void DeleteCategory(CategoryModel category)
+        private async Task DeleteCategoryAsync(CategoryModel category)
         {
             if (MessageBox.Show($"'{category.Name}' profilini ve içerisindeki tüm öğeleri silmek istediğinizden emin misiniz?",
                                 "Profil Silme Onayı", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
@@ -1578,19 +1606,7 @@ namespace GuvenlikDuvarim.UI
             try
             {
                 ShowProgress("🟢 Windows Güvenlik Duvarı Etkinleştiriliyor...");
-                await Task.Run(() =>
-                {
-                    var psi = new ProcessStartInfo
-                    {
-                        FileName = "netsh",
-                        Arguments = "advfirewall set allprofiles state on",
-                        CreateNoWindow = true,
-                        UseShellExecute = false,
-                        Verb = "runas"
-                    };
-                    using var p = Process.Start(psi);
-                    p?.WaitForExit();
-                });
+                await SetWindowsFirewallActiveStateAsync(true);
                 HideProgress();
                 MessageBox.Show("🟢 Windows Güvenlik Duvarı tüm profiller için başarıyla etkinleştirildi (AÇILDI).", "Başarılı", MessageBoxButton.OK, MessageBoxImage.Information);
             }
@@ -1608,19 +1624,7 @@ namespace GuvenlikDuvarim.UI
                 try
                 {
                     ShowProgress("🔴 Windows Güvenlik Duvarı Devre Dışı Bırakılıyor...");
-                    await Task.Run(() =>
-                    {
-                        var psi = new ProcessStartInfo
-                        {
-                            FileName = "netsh",
-                            Arguments = "advfirewall set allprofiles state off",
-                            CreateNoWindow = true,
-                            UseShellExecute = false,
-                            Verb = "runas"
-                        };
-                        using var p = Process.Start(psi);
-                        p?.WaitForExit();
-                    });
+                    await SetWindowsFirewallActiveStateAsync(false);
                     HideProgress();
                     MessageBox.Show("🔴 Windows Güvenlik Duvarı tüm profiller için devre dışı bırakıldı (KAPATILDI).", "İşlem Başarılı", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
@@ -2061,50 +2065,66 @@ namespace GuvenlikDuvarim.UI
             }
         }
 
-        private void InitializeSystemTray()
+        private void InitializeSystemTray(bool forceRecreate = false)
         {
             try
             {
                 _trayHwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-                
-                string exePath = Environment.ProcessPath ?? System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName ?? "";
-                if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
+                if (_trayHwnd == IntPtr.Zero) return;
+
+                // UIPI bypass ayarları - Explorer (Medium Integrity) mesajlarının engellenmesini önler
+                if (_wmTaskbarCreated == 0)
                 {
-                    _trayIconHandle = NativeTray.ExtractIcon(IntPtr.Zero, exePath, 0);
+                    _wmTaskbarCreated = NativeTray.RegisterWindowMessage("TaskbarCreated");
                 }
+                if (_wmTaskbarCreated != 0)
+                {
+                    NativeTray.AllowMessageThroughUipi(_trayHwnd, _wmTaskbarCreated);
+                }
+                NativeTray.AllowMessageThroughUipi(_trayHwnd, NativeTray.WM_TRAYICON);
+                NativeTray.AllowMessageThroughUipi(_trayHwnd, GuvenlikDuvarim.Core.CLI.CliManager.WM_HAYTOOL_REFRESH);
 
                 if (_trayIconHandle == IntPtr.Zero)
                 {
-                    string iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "firewall.ico");
-                    if (!File.Exists(iconPath))
+                    string exePath = Environment.ProcessPath ?? System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName ?? "";
+                    if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
                     {
-                        iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Resources", "firewall.ico");
-                    }
-                    if (!File.Exists(iconPath))
-                    {
-                        iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "main", "Resources", "firewall.ico");
-                    }
-                    if (File.Exists(iconPath))
-                    {
-                        _trayIconHandle = NativeTray.LoadImage(IntPtr.Zero, iconPath, NativeTray.IMAGE_ICON, 16, 16, NativeTray.LR_LOADFROMFILE);
+                        _trayIconHandle = NativeTray.ExtractIcon(IntPtr.Zero, exePath, 0);
                     }
 
                     if (_trayIconHandle == IntPtr.Zero)
                     {
-                        try
+                        string iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "firewall.ico");
+                        if (!File.Exists(iconPath))
                         {
-                            var sri = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Resources/firewall.ico"));
-                            if (sri != null)
-                            {
-                                string tempIco = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "haytool_tray.ico");
-                                using (var fs = new FileStream(tempIco, FileMode.Create, FileAccess.Write))
-                                {
-                                    sri.Stream.CopyTo(fs);
-                                }
-                                _trayIconHandle = NativeTray.LoadImage(IntPtr.Zero, tempIco, NativeTray.IMAGE_ICON, 16, 16, NativeTray.LR_LOADFROMFILE);
-                            }
+                            iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Resources", "firewall.ico");
                         }
-                        catch { }
+                        if (!File.Exists(iconPath))
+                        {
+                            iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "main", "Resources", "firewall.ico");
+                        }
+                        if (File.Exists(iconPath))
+                        {
+                            _trayIconHandle = NativeTray.LoadImage(IntPtr.Zero, iconPath, NativeTray.IMAGE_ICON, 16, 16, NativeTray.LR_LOADFROMFILE);
+                        }
+
+                        if (_trayIconHandle == IntPtr.Zero)
+                        {
+                            try
+                            {
+                                var sri = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Resources/firewall.ico"));
+                                if (sri != null)
+                                {
+                                    string tempIco = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "haytool_tray.ico");
+                                    using (var fs = new FileStream(tempIco, FileMode.Create, FileAccess.Write))
+                                    {
+                                        sri.Stream.CopyTo(fs);
+                                    }
+                                    _trayIconHandle = NativeTray.LoadImage(IntPtr.Zero, tempIco, NativeTray.IMAGE_ICON, 16, 16, NativeTray.LR_LOADFROMFILE);
+                                }
+                            }
+                            catch { }
+                        }
                     }
                 }
 
@@ -2119,11 +2139,131 @@ namespace GuvenlikDuvarim.UI
                     szTip = "HaYTooL Firewall"
                 };
 
+                if (forceRecreate && _trayCreated)
+                {
+                    NativeTray.Shell_NotifyIcon(NativeTray.NIM_DELETE, ref nid);
+                    _trayCreated = false;
+                }
+
                 _trayCreated = NativeTray.Shell_NotifyIcon(NativeTray.NIM_ADD, ref nid);
+
+                // Eğer NIM_ADD başarısız olduysa (Explorer henüz tam hazır değilse), NIM_MODIFY dene
+                if (!_trayCreated)
+                {
+                    _trayCreated = NativeTray.Shell_NotifyIcon(NativeTray.NIM_MODIFY, ref nid);
+                }
+
+                // Sistem tepsisi simgesi koruma bekçisi (Watchdog - simge kaybolursa otomatik tespit edip geri ekler)
+                if (_trayHealthCheckTimer == null)
+                {
+                    _trayHealthCheckTimer = new System.Windows.Threading.DispatcherTimer
+                    {
+                        Interval = TimeSpan.FromSeconds(20)
+                    };
+                    _trayHealthCheckTimer.Tick += (s, e) => EnsureTrayIconHealth();
+                    _trayHealthCheckTimer.Start();
+                }
             }
             catch (Exception ex)
             {
                 GuvenlikDuvarim.Core.Utils.LogManager.Log($"Native SystemTray başlatma hatası: {ex}");
+            }
+        }
+
+        private void EnsureTrayIconHealth()
+        {
+            if (_trayHwnd == IntPtr.Zero || _trayIconHandle == IntPtr.Zero) return;
+            try
+            {
+                var nid = new NativeTray.NOTIFYICONDATA
+                {
+                    cbSize = System.Runtime.InteropServices.Marshal.SizeOf(typeof(NativeTray.NOTIFYICONDATA)),
+                    hWnd = _trayHwnd,
+                    uID = 1001,
+                    uFlags = NativeTray.NIF_TIP,
+                    szTip = "HaYTooL Firewall"
+                };
+
+                // NIM_MODIFY ile tepside simge hala aktif mi test edilir
+                bool exists = NativeTray.Shell_NotifyIcon(NativeTray.NIM_MODIFY, ref nid);
+                if (!exists)
+                {
+                    nid.uFlags = NativeTray.NIF_MESSAGE | NativeTray.NIF_ICON | NativeTray.NIF_TIP;
+                    nid.uCallbackMessage = NativeTray.WM_TRAYICON;
+                    nid.hIcon = _trayIconHandle;
+                    _trayCreated = NativeTray.Shell_NotifyIcon(NativeTray.NIM_ADD, ref nid);
+                    if (!_trayCreated)
+                    {
+                        _trayCreated = NativeTray.Shell_NotifyIcon(NativeTray.NIM_MODIFY, ref nid);
+                    }
+                    GuvenlikDuvarim.Core.Utils.LogManager.Log("⚠️ Sistem tepsisi simgesinin Explorer tarafından kaldırıldığı tespit edildi ve otomatik olarak geri yüklendi.");
+                }
+            }
+            catch { }
+        }
+
+        public static bool IsWindowsFirewallActive()
+        {
+            try
+            {
+                string[] profiles = { "StandardProfile", "DomainProfile", "PublicProfile" };
+                using var baseKey = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy");
+                if (baseKey != null)
+                {
+                    foreach (var profile in profiles)
+                    {
+                        using var sub = baseKey.OpenSubKey(profile);
+                        if (sub != null)
+                        {
+                            var val = sub.GetValue("EnableFirewall");
+                            if (val is int intVal && intVal == 1)
+                                return true;
+                        }
+                    }
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                GuvenlikDuvarim.Core.Utils.LogManager.Log($"Güvenlik duvarı durumu okunurken hata: {ex.Message}");
+            }
+            return true;
+        }
+
+        public async Task SetWindowsFirewallActiveStateAsync(bool enable)
+        {
+            try
+            {
+                string stateArg = enable ? "on" : "off";
+                await Task.Run(() =>
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = "netsh",
+                        Arguments = $"advfirewall set allprofiles state {stateArg}",
+                        CreateNoWindow = true,
+                        UseShellExecute = false,
+                        Verb = "runas"
+                    };
+                    using var p = Process.Start(psi);
+                    p?.WaitForExit();
+                });
+
+                UpdateHeaderRuleCounters();
+
+                if (enable)
+                {
+                    GuvenlikDuvarim.Core.Utils.LogManager.Log("Windows Güvenlik Duvarı tüm profiller için ETKİNLEŞTİRİLDİ (AÇILDI).");
+                }
+                else
+                {
+                    GuvenlikDuvarim.Core.Utils.LogManager.Log("⚠️ Windows Güvenlik Duvarı tüm profiller için DEVRE DIŞI BIRAKILDI (KAPALI).");
+                }
+            }
+            catch (Exception ex)
+            {
+                GuvenlikDuvarim.Core.Utils.LogManager.Log($"Güvenlik duvarı durumu değiştirilirken hata: {ex}");
+                throw;
             }
         }
 
@@ -2169,6 +2309,29 @@ namespace GuvenlikDuvarim.UI
             };
             menu.Items.Add(miFullSafe);
 
+            // Windows Güvenlik Duvarı Açma / Kapama Seçeneği
+            bool isWinFwOn = IsWindowsFirewallActive();
+            var miWinFirewall = new System.Windows.Controls.MenuItem
+            {
+                Header = isWinFwOn ? "🔥 Windows Güvenlik Duvarını Kapat" : "🔥 Windows Güvenlik Duvarını Aç"
+            };
+            miWinFirewall.Click += async (s, e) =>
+            {
+                bool targetState = !isWinFwOn;
+                try
+                {
+                    await SetWindowsFirewallActiveStateAsync(targetState);
+                    ShowToast("Windows Güvenlik Duvarı", targetState
+                        ? "🟢 Windows Güvenlik Duvarı ETKİNLEŞTİRİLDİ (AÇIK)."
+                        : "🔴 Windows Güvenlik Duvarı DEVRE DIŞI BIRAKILDI (KAPALI).");
+                }
+                catch (Exception ex)
+                {
+                    ShowToast("Hata", $"Güvenlik Duvarı değiştirilemedi: {ex.Message}");
+                }
+            };
+            menu.Items.Add(miWinFirewall);
+
             var miTaskMgr = new System.Windows.Controls.MenuItem { Header = "⚡ Görev Yöneticisi" };
             miTaskMgr.Click += (s, e) => BtnProcessManager_Click(this, new RoutedEventArgs());
             menu.Items.Add(miTaskMgr);
@@ -2210,6 +2373,7 @@ namespace GuvenlikDuvarim.UI
             {
                 Show();
                 WindowState = WindowState.Normal;
+                ShowInTaskbar = true;
                 Activate();
             }
         }
@@ -2224,12 +2388,17 @@ namespace GuvenlikDuvarim.UI
             }
             else
             {
+                GuvenlikDuvarim.Core.Guard.StartupGuardManager.Stop();
                 DestroyTray();
+                System.Windows.Application.Current.Shutdown();
             }
         }
 
         private void DestroyTray()
         {
+            _trayHealthCheckTimer?.Stop();
+            _trayHealthCheckTimer = null;
+
             if (_trayCreated)
             {
                 var nid = new NativeTray.NOTIFYICONDATA
@@ -2598,7 +2767,7 @@ namespace GuvenlikDuvarim.UI
         /// <summary>
         /// Arka planda GitHub üzerinden yeni versiyon olup olmadığını rahatsız etmeden sessizce kontrol eder.
         /// </summary>
-        private async void CheckForUpdatesAsync()
+        private async Task CheckForUpdatesAsync()
         {
             try
             {

@@ -115,6 +115,10 @@
 
         <!-- BAŞLANGIÇ TABLOSU -->
         <DataGrid x:Name="dgStartup" Grid.Row="3"
+                  EnableRowVirtualization="True"
+                  VirtualizingPanel.IsVirtualizing="True"
+                  VirtualizingPanel.VirtualizationMode="Recycling"
+                  ScrollViewer.CanContentScroll="True"
                   AutoGenerateColumns="False"
                   CanUserAddRows="False"
                   CanUserDeleteRows="False"

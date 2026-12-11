@@ -65,6 +65,10 @@
 
         <!-- HİZMETLER TABLOSU -->
         <DataGrid x:Name="dgServices" Grid.Row="2"
+                  EnableRowVirtualization="True"
+                  VirtualizingPanel.IsVirtualizing="True"
+                  VirtualizingPanel.VirtualizationMode="Recycling"
+                  ScrollViewer.CanContentScroll="True"
                   AutoGenerateColumns="False"
                   CanUserAddRows="False"
                   CanUserDeleteRows="False"
