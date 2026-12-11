@@ -2,6 +2,26 @@
 
 Tüm önemli değişiklikler bu dosyada belgelenmektedir. / All notable changes to this project will be documented in this file.
 
+## [v6.68] - 2026-12-11
+
+### 🇹🇷 Türkçe (TR)
+- **📌 Sistem Tepsisi (Tray Icon) Kararlılık Düzeltmesi:**
+  - `explorer.exe` yeniden başladığında veya DPI/çözünürlük değiştiğinde simgenin kaybolmaması için `TaskbarCreated` mesajı ve UIPI (`ChangeWindowMessageFilterEx`) geçiş izni eklendi.
+  - Simge herhangi bir sebeple kaybolursa otomatik olarak geri yükleyen 20 saniyelik arka plan bekçisi (watchdog) eklendi.
+- **🔥 Tepsi Menüsüne Windows Güvenlik Duvarı Aç / Kapat Seçeneği:**
+  - Saat yanındaki sağ tık menüsüne Windows Güvenlik Duvarı'nın anlık durumunu gösteren ve tek tıkla açıp kapatan hızlı geçiş seçeneği eklendi.
+- **🚀 Windows Başlangıcında Otomatik Açılma Düzeltmesi:**
+  - Yönetici yetkisi isteyen uygulamaların `HKCU\Run` üzerinden UAC nedeniyle oturum açılışında atlanması sorunu çözüldü; otomatik başlatma artık "En Yüksek Ayrıcalıklarla" çalışan Zamanlanmış Görev (`HaYTooL Firewall AutoStart`) üzerinden çalışıyor.
+
+### 🇬🇧 English (EN)
+- **📌 System Tray Icon Reliability Fix:**
+  - Added `TaskbarCreated` message handling and UIPI (`ChangeWindowMessageFilterEx`) bypass so the tray icon automatically recovers when `explorer.exe` restarts.
+  - Added a 20-second background watchdog to verify and restore the tray icon if it disappears.
+- **🔥 Windows Firewall Toggle in Tray Context Menu:**
+  - Added a live status-aware one-click toggle to enable or disable Windows Firewall directly from the system tray context menu.
+- **🚀 Windows Startup Auto-Launch Fix:**
+  - Replaced `HKCU\Run` registry autostart (silently skipped by UAC for elevated apps) with an elevated Windows Task Scheduler logon task (`HaYTooL Firewall AutoStart`).
+
 ## [v6.67] - 2026-10-31
 
 ### 🇹🇷 Türkçe (TR)
