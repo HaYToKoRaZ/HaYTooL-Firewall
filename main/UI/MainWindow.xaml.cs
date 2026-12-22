@@ -2755,7 +2755,7 @@ namespace GuvenlikDuvarim.UI
         {
             try
             {
-                string cur = txtVersionBadge?.Text?.Trim() ?? "v6.68";
+                string cur = txtVersionBadge?.Text?.Trim() ?? "v6.69";
                 string targetVer = (!string.IsNullOrEmpty(_onlineLatestVersion)) ? _onlineLatestVersion : cur;
                 var updateWin = new UpdateWindow(cur, targetVer);
                 updateWin.Owner = this;

@@ -2,6 +2,18 @@
 
 Tüm önemli değişiklikler bu dosyada belgelenmektedir. / All notable changes to this project will be documented in this file.
 
+## [v6.69] - 2026-12-22
+
+### 🇹🇷 Türkçe (TR)
+- **🚀 Windows Başlangıcında `--tray` Düzeltmesi:**
+  - `CliManager.ProcessArgs` metoduna `IsTrayLaunch` eklendi; `--tray` parametresinin "geçersiz CLI komutu" sayılarak uygulamanın sessizce kapanmasına neden olan sorun çözüldü.
+  - Gizli başlangıçta `ShowInTaskbar = false` eklendi ve `AutoStartManager` içindeki Zamanlanmış Görev anahtarı (`TASK|\haytool firewall autostart`) Koruma Kalkanı ile uyumlu hale getirildi.
+
+### 🇬🇧 English (EN)
+- **🚀 Windows Startup `--tray` Fix:**
+  - Added `IsTrayLaunch` to `CliManager.ProcessArgs` so launching with `--tray` is no longer rejected as an invalid CLI command that immediately shuts down the app.
+  - Set `ShowInTaskbar = false` when starting minimized to tray and aligned the Task Scheduler key (`TASK|\haytool firewall autostart`) in `AutoStartManager` with Startup Guard.
+
 ## [v6.68] - 2026-12-11
 
 ### 🇹🇷 Türkçe (TR)
