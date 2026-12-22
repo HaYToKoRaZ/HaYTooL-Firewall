@@ -180,7 +180,7 @@ namespace GuvenlikDuvarim
             // 4. ANA PENCEREYİ BAŞLAT
             string startSetting = GuvenlikDuvarim.Core.Storage.IniStorage.ReadValue("Settings", "StartMinimizedToTray", "False");
             bool startMinimized = string.Equals(startSetting, "True", StringComparison.OrdinalIgnoreCase)
-                                  || System.Linq.Enumerable.Contains(e.Args, "--tray");
+                                  || GuvenlikDuvarim.Core.CLI.CliManager.IsTrayLaunch(e.Args);
 
             var mainWindow = new GuvenlikDuvarim.UI.MainWindow();
             MainWindow = mainWindow;
@@ -188,6 +188,7 @@ namespace GuvenlikDuvarim
             if (startMinimized)
             {
                 // Ekranda 1 piksel dahi kırpışma/parlama olmadan tamamen gizli ve sessiz başlat
+                mainWindow.ShowInTaskbar = false;
                 mainWindow.WindowState = WindowState.Minimized;
                 mainWindow.Visibility = Visibility.Hidden;
                 var helper = new System.Windows.Interop.WindowInteropHelper(mainWindow);

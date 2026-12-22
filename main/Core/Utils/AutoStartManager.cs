@@ -121,8 +121,8 @@ namespace GuvenlikDuvarim.Core.Utils
 
                     Guard.StartupGuardManager.RecordUserAuthorizedStartup(new Startup.StartupItemModel
                     {
-                        UniqueKey = Startup.StartupManager.BuildRunUniqueKey(AppName, allUsers: false),
-                        Name = AppName,
+                        UniqueKey = $"TASK|\\{TaskName.ToLowerInvariant()}",
+                        Name = TaskName,
                         Command = runCommand,
                         CleanExePath = exePath,
                         IsEnabled = true
@@ -134,6 +134,7 @@ namespace GuvenlikDuvarim.Core.Utils
                     {
                         RunSchtasks($"/Delete /TN \"{TaskName}\" /F", out _);
                     }
+                    Guard.StartupGuardManager.RecordUserRemovedStartup($"TASK|\\{TaskName.ToLowerInvariant()}");
                 }
                 return true;
             }

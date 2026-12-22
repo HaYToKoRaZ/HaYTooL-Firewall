@@ -79,6 +79,18 @@ namespace GuvenlikDuvarim.Core.CLI
         }
 
         /// <summary>
+        /// Verilen argümanların sistem tepsisinde (gizli) başlatma isteği olup olmadığını kontrol eder.
+        /// </summary>
+        public static bool IsTrayLaunch(string[] args)
+        {
+            if (args == null || args.Length == 0) return false;
+            string[] cleanArgs = FilterLangArgs(args);
+            if (cleanArgs.Length == 0) return false;
+            string first = cleanArgs[0].Trim().ToLowerInvariant();
+            return first == "--tray" || first == "-tray" || first == "/tray" || first == "tray";
+        }
+
+        /// <summary>
         /// Gelen komut satırı argümanlarını analiz eder ve CLI modunda çalışıp çalışmayacağını belirler.
         /// </summary>
         /// <param name="args">Komut satırından gelen parametre dizisi</param>
@@ -86,7 +98,7 @@ namespace GuvenlikDuvarim.Core.CLI
         public static bool ProcessArgs(string[] args)
         {
             if (args == null || args.Length == 0) return false;
-            if (IsTaskMgrLaunch(args) || IsServicesLaunch(args) || IsStartupLaunch(args)) return false;
+            if (IsTaskMgrLaunch(args) || IsServicesLaunch(args) || IsStartupLaunch(args) || IsTrayLaunch(args)) return false;
 
             // Terminal çıktısı için üst prosese (CMD / PowerShell) bağlan ve UTF-8 kod sayfasını (CP 65001) aktif et
             if (AttachConsole(ATTACH_PARENT_PROCESS) || AllocConsole())
