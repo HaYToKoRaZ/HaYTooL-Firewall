@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Resources/firewall.png" alt="HaYTooL Firewall Logo" width="128" />
+  <img src="main/Resources/firewall.png" alt="HaYTooL Firewall Logo" width="128" />
 </p>
 
 <h1 align="center">🛡️ HaYTooL Firewall v6.69</h1>
@@ -9,29 +9,29 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HaYToKoRaZ/HaYTooL-Firewall/releases/latest"><img src="Resources/Badges/platform.svg" alt="Platform: Windows 10/11 (x64)" /></a>
-  <a href="LICENSE"><img src="Resources/Badges/license.svg" alt="License: MIT" /></a>
+  <a href="https://github.com/HaYToKoRaZ/HaYTooL-Firewall/releases/latest"><img src="main/Resources/Badges/platform.svg" alt="Platform: Windows 10/11 (x64)" /></a>
+  <a href="LICENSE"><img src="main/Resources/Badges/license.svg" alt="License: MIT" /></a>
   <a href="https://github.com/HaYToKoRaZ/HaYTooL-Firewall/releases/latest"><img src="https://img.shields.io/github/downloads/HaYToKoRaZ/HaYTooL-Firewall/latest/total?style=for-the-badge&logo=github&color=2ea44f&label=LATEST%20DOWNLOADS" alt="Latest Release Downloads" /></a>
   <a href="https://github.com/HaYToKoRaZ/HaYTooL-Firewall/releases"><img src="https://img.shields.io/github/downloads/HaYToKoRaZ/HaYTooL-Firewall/total?style=for-the-badge&logo=github&color=0969da&label=TOTAL%20DOWNLOADS" alt="Total Downloads" /></a>
 </p>
 
 <p align="center">
-  <img src="Resources/Badges/dotnet.svg" alt=".NET 10.0" />
-  <img src="Resources/Badges/framework.svg" alt="WPF" />
-  <img src="Resources/Badges/language.svg" alt="C#" />
-  <img src="Resources/Badges/api.svg" alt="Windows Firewall COM" />
-  <img src="Resources/Badges/portable.svg" alt="Zero Registry" />
-  <img src="Resources/Badges/telemetry.svg" alt="Zero Tracking" />
-  <img src="Resources/Badges/languages.svg" alt="7 Locales" />
-  <a href="https://haytokoraz.github.io/" target="_blank"><img src="Resources/Badges/portal.svg" alt="HaYTooL PoRTaL" /></a>
+  <img src="main/Resources/Badges/dotnet.svg" alt=".NET 10.0" />
+  <img src="main/Resources/Badges/framework.svg" alt="WPF" />
+  <img src="main/Resources/Badges/language.svg" alt="C#" />
+  <img src="main/Resources/Badges/api.svg" alt="Windows Firewall COM" />
+  <img src="main/Resources/Badges/portable.svg" alt="Zero Registry" />
+  <img src="main/Resources/Badges/telemetry.svg" alt="Zero Tracking" />
+  <img src="main/Resources/Badges/languages.svg" alt="7 Locales" />
+  <a href="https://haytokoraz.github.io/" target="_blank"><img src="main/Resources/Badges/portal.svg" alt="HaYTooL PoRTaL" /></a>
 </p>
 
 <p align="center">
-  <img src="Resources/screenshot.png" alt="HaYTooL Firewall Main Interface" width="820" />
+  <img src="main/Resources/screenshot.png" alt="HaYTooL Firewall Main Interface" width="820" />
 </p>
 
 <p align="center">
-  <img src="Resources/taskmanager.png" alt="HaYTooL Firewall Dual-Engine Task Manager" width="820" />
+  <img src="main/Resources/taskmanager.png" alt="HaYTooL Firewall Dual-Engine Task Manager" width="820" />
 </p>
 
 ---
